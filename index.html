@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>JG University — AI Assistant</title>
-  <meta name="description" content="Get instant answers about JG University Ahmedabad — courses, fees, admissions, placements, and more. Powered by AI." />
+  <meta name="description" content="Get instant answers about JG University Ahmedabad — courses, fees, admissions, placements, and more. Powered by Groq AI." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -17,6 +17,63 @@
     <div class="bg-orb orb-2"></div>
     <div class="bg-orb orb-3"></div>
     <div class="particle-field" id="particleField"></div>
+  </div>
+
+  <!-- ── API Key Modal ─────────────────────────────── -->
+  <div class="modal-backdrop" id="apiModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-icon">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+            <rect width="28" height="28" rx="8" fill="url(#mLogoGrad)"/>
+            <path d="M7 20V10l7-4 7 4v10l-7 4-7-4z" stroke="white" stroke-width="1.5" stroke-linejoin="round" fill="none"/>
+            <path d="M14 6v16M7 10l7 4 7-4" stroke="white" stroke-width="1.5" stroke-linejoin="round"/>
+            <defs>
+              <linearGradient id="mLogoGrad" x1="0" y1="0" x2="28" y2="28">
+                <stop offset="0%" stop-color="#6C63FF"/>
+                <stop offset="100%" stop-color="#3E9BFF"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div>
+          <h2 class="modal-title">Connect Groq API</h2>
+          <p class="modal-subtitle">Free & fast LLM-powered chat</p>
+        </div>
+      </div>
+
+      <p class="modal-description">
+        This chatbot uses <strong>Groq's free API</strong> with the <code>llama-3.3-70b-versatile</code> model — incredibly fast and free to use. Get your API key in seconds.
+      </p>
+
+      <ol class="modal-steps">
+        <li>Go to <a href="https://console.groq.com" target="_blank" rel="noopener">console.groq.com</a></li>
+        <li>Sign up / Log in (it's free)</li>
+        <li>Click <strong>API Keys → Create API Key</strong></li>
+        <li>Copy and paste it below</li>
+      </ol>
+
+      <div class="modal-input-group">
+        <label for="apiKeyInput" class="modal-label">Your Groq API Key</label>
+        <input
+          type="password"
+          id="apiKeyInput"
+          class="modal-input"
+          placeholder="gsk_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <p class="modal-note">🔒 Stored only in your browser's localStorage — never sent to any server other than Groq.</p>
+      </div>
+
+      <div class="modal-actions">
+        <button class="modal-btn-secondary" id="apiKeyCancel">Skip for now</button>
+        <button class="modal-btn-primary" id="apiKeySave">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 8l4 4 8-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Save & Start Chatting
+        </button>
+      </div>
+    </div>
   </div>
 
   <div class="app-shell">
@@ -54,7 +111,7 @@
 
       <div class="sidebar-section-label">Quick Topics</div>
       <nav class="quick-nav">
-        <button class="quick-btn" data-q="What courses does JG University offer?">📚 Courses & Programs</button>
+        <button class="quick-btn" data-q="What courses does JG University offer?">📚 Courses &amp; Programs</button>
         <button class="quick-btn" data-q="What is the fee structure at JG University?">💰 Fee Structure</button>
         <button class="quick-btn" data-q="How do I apply for admission at JG University?">📝 Admissions</button>
         <button class="quick-btn" data-q="What scholarships are available at JG University?">🎓 Scholarships</button>
@@ -72,8 +129,11 @@
       <div class="sidebar-footer">
         <div class="footer-info">
           <span class="status-dot"></span>
-          <span>Knowledge base updated • March 2026</span>
+          <span id="apiStatus">🔴 API Key Required</span>
         </div>
+        <button class="api-key-btn" id="apiKeyToggle" title="Configure Groq API Key">
+          🔑 API Key
+        </button>
         <a href="https://jguni.in" target="_blank" class="official-link">
           Visit jguni.in →
         </a>
@@ -90,10 +150,13 @@
         <div class="topbar-center">
           <div class="topbar-badge">
             <span class="pulse-dot"></span>
-            RAG-Powered • Free & Unlimited
+            Groq AI • llama-3.3-70b-versatile
           </div>
         </div>
         <div class="topbar-actions">
+          <button class="icon-btn" id="apiKeyToggle" title="Configure API Key" aria-label="Configure API key" style="display:flex;align-items:center;gap:5px;font-size:12px;padding:0 10px;">
+            🔑
+          </button>
           <button class="icon-btn" id="clearBtn" title="Clear chat">
             <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M3 4.5h12M7.5 4.5V3h3v1.5M5.25 4.5l.75 9h6l.75-9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
@@ -120,7 +183,7 @@
             </div>
           </div>
           <h1 class="welcome-title">JG University AI Assistant</h1>
-          <p class="welcome-subtitle">Your intelligent guide to everything about JG University, Ahmedabad. Ask me anything — courses, fees, admissions, placements, and more.</p>
+          <p class="welcome-subtitle">Your intelligent guide to everything about JG University, Ahmedabad. Powered by Groq AI — ask me anything about courses, fees, admissions, placements, and more.</p>
           
           <div class="suggestion-grid">
             <button class="suggestion-card" data-q="What courses does JG University offer?">
@@ -137,7 +200,7 @@
             </button>
             <button class="suggestion-card" data-q="What are the top recruiters at JG University?">
               <span class="suggestion-icon">💼</span>
-              <span class="suggestion-text">Top recruiters & placements</span>
+              <span class="suggestion-text">Top recruiters &amp; placements</span>
             </button>
             <button class="suggestion-card" data-q="Does JG University offer scholarships?">
               <span class="suggestion-icon">🎓</span>
@@ -145,7 +208,7 @@
             </button>
             <button class="suggestion-card" data-q="Tell me about the campus facilities at JG University">
               <span class="suggestion-icon">🏛️</span>
-              <span class="suggestion-text">Campus & facilities</span>
+              <span class="suggestion-text">Campus &amp; facilities</span>
             </button>
           </div>
         </div>
@@ -173,13 +236,13 @@
         </div>
         <div class="input-footer">
           <span class="char-count" id="charCount">0 / 500</span>
-          <span class="input-hint">Powered by client-side RAG • No data sent to servers</span>
+          <span class="input-hint">Powered by Groq AI • llama-3.3-70b-versatile</span>
         </div>
       </div>
     </main>
   </div>
 
-  <script src="rag.js"></script>
+  <script src="groq.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

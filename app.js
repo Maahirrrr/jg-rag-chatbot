@@ -1,11 +1,11 @@
 /**
  * JG University — Chatbot App Logic
- * Handles UI interactions, message rendering, sidebar, particles
+ * Powered by Groq API (llama-3.3-70b-versatile)
  */
 
 // ── State ──────────────────────────────────────────────────────
 const state = {
-  messages: [],
+  messages: [],       // { role: 'user'|'assistant', content: string }[]
   chatHistories: [],
   currentChatId: null,
   isTyping: false
@@ -26,7 +26,13 @@ const dom = {
   charCount: $('charCount'),
   clearBtn: $('clearBtn'),
   chatHistory: $('chatHistory'),
-  particleField: $('particleField')
+  particleField: $('particleField'),
+  apiModal: $('apiModal'),
+  apiKeyInput: $('apiKeyInput'),
+  apiKeySave: $('apiKeySave'),
+  apiKeyCancel: $('apiKeyCancel'),
+  apiKeyToggle: $('apiKeyToggle'),
+  apiStatus: $('apiStatus')
 };
 
 // ── Particles ──────────────────────────────────────────────────
@@ -89,6 +95,7 @@ document.querySelectorAll('.quick-btn, .suggestion-card').forEach(btn => {
     if (question) {
       if (window.innerWidth < 900) closeSidebar();
       dom.userInput.value = question;
+      updateCharCount();
       handleSend();
     }
   });
@@ -100,12 +107,14 @@ dom.newChatBtn.addEventListener('click', () => {
 });
 
 // ── Input Handling ─────────────────────────────────────────────
-dom.userInput.addEventListener('input', () => {
+function updateCharCount() {
   const val = dom.userInput.value;
   dom.charCount.textContent = `${val.length} / 500`;
-  dom.sendBtn.disabled = val.trim().length === 0;
+  dom.sendBtn.disabled = val.trim().length === 0 || !window.groqClient.hasApiKey();
+}
 
-  // Auto-resize textarea
+dom.userInput.addEventListener('input', () => {
+  updateCharCount();
   dom.userInput.style.height = 'auto';
   dom.userInput.style.height = Math.min(dom.userInput.scrollHeight, 160) + 'px';
 });
@@ -127,10 +136,85 @@ dom.clearBtn.addEventListener('click', () => {
   }
 });
 
+// ── API Key Modal ──────────────────────────────────────────────
+function openApiModal() {
+  dom.apiModal.classList.add('visible');
+  dom.apiKeyInput.value = window.groqClient.apiKey ? window.groqClient.apiKey : '';
+  dom.apiKeyInput.focus();
+}
+
+function closeApiModal() {
+  dom.apiModal.classList.remove('visible');
+}
+
+function updateApiStatus() {
+  const hasKey = window.groqClient.hasApiKey();
+  if (dom.apiStatus) {
+    dom.apiStatus.textContent = hasKey ? '🟢 Groq API Connected' : '🔴 API Key Required';
+    dom.apiStatus.style.color = hasKey ? 'var(--accent-2)' : '#ff6b6b';
+  }
+  // Update send button state
+  if (dom.userInput.value.trim().length > 0) {
+    dom.sendBtn.disabled = !hasKey;
+  }
+}
+
+dom.apiKeyToggle.addEventListener('click', openApiModal);
+
+dom.apiKeySave.addEventListener('click', () => {
+  const key = dom.apiKeyInput.value.trim();
+  if (!key) {
+    dom.apiKeyInput.style.borderColor = '#ff6b6b';
+    dom.apiKeyInput.placeholder = 'Please enter a valid API key';
+    return;
+  }
+  if (!key.startsWith('gsk_')) {
+    dom.apiKeyInput.style.borderColor = '#ff6b6b';
+    showNotification('Invalid key format. Groq API keys start with "gsk_"', 'error');
+    return;
+  }
+  window.groqClient.setApiKey(key);
+  updateApiStatus();
+  closeApiModal();
+  showNotification('✅ API key saved! You can now chat.', 'success');
+  dom.userInput.focus();
+});
+
+dom.apiKeyCancel.addEventListener('click', () => {
+  if (!window.groqClient.hasApiKey()) {
+    showNotification('Please add a Groq API key to start chatting.', 'warning');
+  }
+  closeApiModal();
+});
+
+// Close modal on backdrop click
+dom.apiModal.addEventListener('click', e => {
+  if (e.target === dom.apiModal) closeApiModal();
+});
+
+// ── Notification Toast ─────────────────────────────────────────
+function showNotification(message, type = 'info') {
+  const toast = document.createElement('div');
+  toast.className = `toast toast-${type}`;
+  toast.textContent = message;
+  document.body.appendChild(toast);
+  requestAnimationFrame(() => toast.classList.add('show'));
+  setTimeout(() => {
+    toast.classList.remove('show');
+    setTimeout(() => toast.remove(), 400);
+  }, 3500);
+}
+
 // ── Main Send Handler ──────────────────────────────────────────
-function handleSend() {
+async function handleSend() {
   const text = dom.userInput.value.trim();
   if (!text || state.isTyping) return;
+
+  if (!window.groqClient.hasApiKey()) {
+    openApiModal();
+    showNotification('Please enter your Groq API key first.', 'warning');
+    return;
+  }
 
   // Hide welcome screen
   dom.welcomeScreen.style.display = 'none';
@@ -149,27 +233,49 @@ function handleSend() {
   const typingId = showTyping();
   state.isTyping = true;
 
-  // Simulate retrieval + response generation delay (natural feel)
-  const delay = 600 + Math.random() * 800;
-  setTimeout(() => {
+  try {
+    // Build conversation history for context (last 10 messages to keep token usage low)
+    const history = state.messages.slice(-10).map(m => ({
+      role: m.role,
+      content: m.content
+    }));
+
+    const responseText = await window.groqClient.chat(history);
+
     removeTyping(typingId);
     state.isTyping = false;
 
-    // RAG Retrieval
-    const retrieved = window.ragEngine.retrieve(text, 3);
-    const { text: responseText, sources } = window.ragEngine.generateResponse(text, retrieved);
-
-    // Append assistant message
-    appendMessage('assistant', responseText, sources);
+    appendMessage('assistant', responseText);
     state.messages.push({ role: 'assistant', content: responseText });
-
-    // Update chat history
     updateChatHistory(text);
-  }, delay);
+
+  } catch (err) {
+    removeTyping(typingId);
+    state.isTyping = false;
+
+    let errorMsg = '';
+    if (err.message === 'NO_API_KEY') {
+      openApiModal();
+      return;
+    } else if (err.message === 'INVALID_KEY') {
+      errorMsg = `❌ **Invalid API Key.** Your Groq API key seems to be incorrect or expired.\n\nPlease [get a new key at console.groq.com](https://console.groq.com) and update it by clicking the **API Key** button above.`;
+      window.groqClient.clearApiKey();
+      updateApiStatus();
+    } else if (err.message === 'RATE_LIMIT') {
+      errorMsg = `⏳ **Rate limit reached.** Groq's free tier has usage limits. Please wait a moment and try again, or check your usage at [console.groq.com](https://console.groq.com).`;
+    } else {
+      errorMsg = `⚠️ **Something went wrong.** ${err.message}\n\nPlease try again or visit [jguni.in](https://jguni.in) for direct assistance.`;
+    }
+
+    appendMessage('assistant', errorMsg);
+    state.messages.push({ role: 'assistant', content: errorMsg });
+  }
+
+  updateCharCount();
 }
 
 // ── Message Rendering ──────────────────────────────────────────
-function appendMessage(role, text, sources = []) {
+function appendMessage(role, text) {
   const id = `msg-${Date.now()}`;
   const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -183,22 +289,26 @@ function appendMessage(role, text, sources = []) {
 
   const name = role === 'assistant' ? 'JG Assistant' : 'You';
 
-  const sourcesHTML = (role === 'assistant' && sources.length > 0)
-    ? `<div class="source-chips">${sources.map(s => `<span class="source-chip"><span class="source-chip-dot"></span>${s}</span>`).join('')}</div>`
-    : '';
-
   div.innerHTML = `
     ${avatarHTML}
     <div class="msg-content-wrap">
       <span class="msg-name">${name}</span>
       <div class="msg-bubble">${renderMarkdown(text)}</div>
-      ${sourcesHTML}
       <span class="msg-time">${time}</span>
     </div>
   `;
 
+  // Animate in
+  div.style.opacity = '0';
+  div.style.transform = 'translateY(12px)';
   dom.messagesList.appendChild(div);
   scrollToBottom();
+
+  requestAnimationFrame(() => {
+    div.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
+    div.style.opacity = '1';
+    div.style.transform = 'translateY(0)';
+  });
 }
 
 function renderMarkdown(text) {
@@ -215,11 +325,11 @@ function renderMarkdown(text) {
     .replace(/^>\s?(.+)$/gm, '<div style="border-left:3px solid var(--accent-1);padding:8px 12px;margin:8px 0;background:rgba(108,99,255,0.06);border-radius:0 8px 8px 0;font-style:italic;color:var(--text-secondary);">$1</div>')
     // Unordered lists
     .replace(/^\s*[-*]\s+(.+)$/gm, '<li style="margin-bottom:4px;">$1</li>')
-    // Ordered list (rough)
+    // Ordered list
     .replace(/^\d+\.\s+(.+)$/gm, '<li style="margin-bottom:4px;">$1</li>')
     // Wrap consecutive <li> items
     .replace(/(<li[^>]*>.*<\/li>\n?){2,}/gs, matched => `<ul style="padding-left:20px;margin:8px 0;">${matched}</ul>`)
-    // Line breaks to <br> (for single newlines not already wrapped)
+    // Line breaks
     .replace(/\n(?!<)/g, '<br>');
 }
 
@@ -270,7 +380,6 @@ function clearChat() {
 }
 
 function updateChatHistory(firstMessage) {
-  // Only add if this is truly the first message of this session
   if (state.messages.filter(m => m.role === 'user').length === 1) {
     const item = document.createElement('button');
     item.className = 'history-item';
@@ -278,15 +387,12 @@ function updateChatHistory(firstMessage) {
     item.innerHTML = `<span style="opacity:0.6;font-size:12px;">💬</span> ${truncated}`;
     item.setAttribute('title', firstMessage);
 
-    // Remove empty state
     const emptyEl = dom.chatHistory.querySelector('.history-empty');
     if (emptyEl) emptyEl.remove();
 
-    // Prepend
     dom.chatHistory.insertBefore(item, dom.chatHistory.firstChild);
 
     item.addEventListener('click', () => {
-      // Just a visual nod for history
       item.style.background = 'var(--bg-card)';
       item.style.borderColor = 'var(--accent-1)';
       setTimeout(() => {
@@ -311,11 +417,19 @@ function showWelcomeGreeting() {
 function init() {
   initParticles();
   showWelcomeGreeting();
+  updateApiStatus();
   dom.userInput.focus();
-  
-  // Keyboard shortcut: Escape closes sidebar
+
+  // Show API key modal if no key saved
+  if (!window.groqClient.hasApiKey()) {
+    setTimeout(openApiModal, 800);
+  }
+
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') closeSidebar();
+    if (e.key === 'Escape') {
+      closeSidebar();
+      closeApiModal();
+    }
   });
 }
 
